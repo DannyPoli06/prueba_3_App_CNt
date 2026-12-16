@@ -4,8 +4,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/constants/supabase_config.dart';
 import 'core/dependencias_app.dart';
 import 'core/tema_app.dart';
+import 'domain/contracts.dart';
 import 'domain/models.dart';
+import 'presentation/controllers/andinista_controller.dart';
+import 'presentation/controllers/rescatista_controller.dart';
 import 'presentation/pages/andinista_page.dart';
+import 'presentation/pages/rescatista_page.dart';
 import 'presentation/pages/selector_rol_page.dart';
 
 Future<void> main() async {
@@ -68,21 +72,10 @@ class _RescateChimborazoAppState extends State<RescateChimborazoApp> {
       return;
     }
 
+    final controller = _deps.crearRescatistaController();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: Text('Rol: ${rol.title}')),
-          body: const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Pantalla del Rescatista se conectará en la Fase 7.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16),
-              ),
-            ),
-          ),
-        ),
+        builder: (_) => _ContenedorRescatista(controller: controller),
       ),
     );
   }
@@ -109,8 +102,8 @@ class _ContenedorAndinista extends StatefulWidget {
     required this.controlSimulador,
   });
 
-  final dynamic controller;
-  final dynamic controlSimulador;
+  final AndinistaController controller;
+  final SensorSimulatorControl controlSimulador;
 
   @override
   State<_ContenedorAndinista> createState() => _ContenedorAndinistaState();
@@ -129,5 +122,27 @@ class _ContenedorAndinistaState extends State<_ContenedorAndinista> {
       controller: widget.controller,
       controlSimulador: widget.controlSimulador,
     );
+  }
+}
+
+class _ContenedorRescatista extends StatefulWidget {
+  const _ContenedorRescatista({required this.controller});
+
+  final RescatistaController controller;
+
+  @override
+  State<_ContenedorRescatista> createState() => _ContenedorRescatistaState();
+}
+
+class _ContenedorRescatistaState extends State<_ContenedorRescatista> {
+  @override
+  void dispose() {
+    widget.controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RescatistaPage(controller: widget.controller);
   }
 }
