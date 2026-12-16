@@ -239,17 +239,27 @@ void main() {
 
         // Al activar el interruptor del simulador (cambio fuera de la pantalla),
         // la pastilla cambia a MODO SIMULADO y el deslizador actualiza la lectura
-        await tester.tap(find.byType(Switch));
-        await tester.pumpAndSettle();
+        final switchFinder = find.byType(SwitchListTile);
+        await tester.dragUntilVisible(
+          switchFinder,
+          find.byType(ListView),
+          const Offset(0, -250),
+        );
+        await tester.pump();
+        await tester.tap(switchFinder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('MODO SIMULADO'), findsOneWidget);
 
         conmutable.setSimulatedAcceleration(14.5);
         await tester.pump();
+        await tester.pump();
         expect(find.text('14.5'), findsOneWidget);
 
+        await tester.pumpWidget(const SizedBox());
         controller.dispose();
         conmutable.dispose();
-        await streamReal.close();
+        unawaited(streamReal.close());
         alertas.dispose();
       },
     );
@@ -281,8 +291,11 @@ void main() {
         await tester.pump();
 
         // Pasar a modo simulado e inyectar lectura superior al umbral (>= 20 m/s²)
-        await conmutable.setOrigin(SensorOrigin.simulated);
+        unawaited(conmutable.setOrigin(SensorOrigin.simulated));
+        await tester.pump();
+        await tester.pump();
         conmutable.setSimulatedAcceleration(27.0);
+        await tester.pump();
         await tester.pump();
 
         // Debe entrar a tiempo de gracia de 20s SIN emitir alerta aún
@@ -303,9 +316,10 @@ void main() {
         expect(chat.historial.first.isSystem, isTrue);
         expect(chat.historial.first.content, contains('confirmó que está bien'));
 
+        await tester.pumpWidget(const SizedBox());
         controller.dispose();
         conmutable.dispose();
-        await streamReal.close();
+        unawaited(streamReal.close());
         alertas.dispose();
         chat.dispose();
       },
@@ -348,6 +362,7 @@ void main() {
 
         // Dispara caída y no responde
         conmutable.setSimulatedAcceleration(29.5);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(andinista.estadoCaida, EstadoCaidaAndinista.gracia20s);
 
         // Esperar a que venza la cuenta regresiva
@@ -367,7 +382,7 @@ void main() {
         andinista.dispose();
         rescatista.dispose();
         conmutable.dispose();
-        await streamReal.close();
+        unawaited(streamReal.close());
         alertas.dispose();
         ubicaciones.dispose();
         clima.dispose();
@@ -425,9 +440,10 @@ void main() {
         expect(controller.compartiendoUbicacion, isTrue);
         expect(ubicaciones.guardadas.length, greaterThanOrEqualTo(2));
 
+        await tester.pumpWidget(const SizedBox());
         controller.dispose();
         conmutable.dispose();
-        await streamReal.close();
+        unawaited(streamReal.close());
         alertas.dispose();
         ubicaciones.dispose();
       },

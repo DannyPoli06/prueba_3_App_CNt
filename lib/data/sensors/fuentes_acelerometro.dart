@@ -172,8 +172,8 @@ class AcelerometroSimuladoSource implements AccelerometerSource {
   SensorSample get latestSample => _ultimaMuestra;
 
   @override
-  Future<void> start() async {
-    if (_activo || _desechado) return;
+  Future<void> start() {
+    if (_activo || _desechado) return Future<void>.value();
     _activo = true;
     _emitirValor(_valorDeslizadorMs2);
     _timerEmision = Timer.periodic(const Duration(milliseconds: 220), (_) {
@@ -181,6 +181,7 @@ class AcelerometroSimuladoSource implements AccelerometerSource {
         _emitirValor(_valorDeslizadorMs2);
       }
     });
+    return Future<void>.value();
   }
 
   @override
@@ -338,9 +339,9 @@ class AcelerometroConmutableSource
   Future<void> setOrigin(SensorOrigin origin) async {
     if (_desechado || _origenActual == origin) return;
 
-    await _subActiva?.cancel();
+    final subAnterior = _subActiva;
     _subActiva = null;
-    await _fuenteActiva.stop();
+    final fuenteAnterior = _fuenteActiva;
 
     _origenActual = origin;
     if (!_origenController.isClosed) {
@@ -348,10 +349,13 @@ class AcelerometroConmutableSource
     }
 
     if (_iniciado) {
-      await _conectarFuenteActiva();
+      _conectarFuenteActivaSincrono();
     } else {
       _emitirMuestra(SensorSample.initial(origin: _origenActual));
     }
+
+    unawaited(subAnterior?.cancel());
+    unawaited(fuenteAnterior.stop());
   }
 
   @override
@@ -372,9 +376,13 @@ class AcelerometroConmutableSource
   }
 
   Future<void> _conectarFuenteActiva() async {
+    _conectarFuenteActivaSincrono();
+  }
+
+  void _conectarFuenteActivaSincrono() {
     final fuente = _fuenteActiva;
     _subActiva = fuente.samples.listen(_emitirMuestra);
-    await fuente.start();
+    unawaited(fuente.start());
     _emitirMuestra(fuente.latestSample);
   }
 

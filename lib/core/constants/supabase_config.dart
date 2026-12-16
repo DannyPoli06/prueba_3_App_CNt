@@ -18,5 +18,5 @@ class SupabaseConfig {
   static bool get isConfigured =>
       url.isNotEmpty &&
       anonKey.isNotEmpty &&
-      anonKey != 'sb_publishable_PGGgyRErRb911t3XvWUDmA_BpvrKNw8';
+      !anonKey.startsWith('PEGA_AQUI');
 }
