@@ -12,15 +12,18 @@ class RescatistaController extends ChangeNotifier {
     required this._repositorioClima,
     required this._repositorioAlertas,
     this._actuadorAlarma,
+    this.intervaloRespaldo = const Duration(seconds: 4),
   });
 
   final LocationRepository _repositorioUbicacion;
   final WeatherRepository _repositorioClima;
   final AlertRepository _repositorioAlertas;
   final AlarmActuator? _actuadorAlarma;
+  final Duration? intervaloRespaldo;
 
   StreamSubscription<ClimberLocation>? _subUbicaciones;
   StreamSubscription<FallAlert>? _subAlertas;
+  Timer? _timerRespaldo;
 
   final List<ClimberLocation> _recorrido = [];
   WeatherSnapshot? _climaActual;
@@ -85,6 +88,47 @@ class RescatistaController extends ChangeNotifier {
         await _activarAlerta(alertas.first);
       }
     } catch (_) {}
+
+    if (intervaloRespaldo != null && !_desechado) {
+      _timerRespaldo?.cancel();
+      _timerRespaldo = Timer.periodic(intervaloRespaldo!, (_) {
+        _sincronizarRespaldo();
+      });
+    }
+  }
+
+  Future<void> _sincronizarRespaldo() async {
+    if (_desechado) return;
+    try {
+      final historial = await _repositorioUbicacion.fetchRecentLocations();
+      if (_desechado) return;
+      var llegoNuevaUbicacion = false;
+      for (final punto in historial) {
+        final yaExiste =
+            punto.id != null &&
+            _recorrido.any((item) => item.id == punto.id);
+        if (!yaExiste) {
+          _recorrido.add(punto);
+          llegoNuevaUbicacion = true;
+        }
+      }
+      if (llegoNuevaUbicacion) {
+        if (_recorrido.length > 100) {
+          _recorrido.removeRange(0, _recorrido.length - 100);
+        }
+        _notificarSeguro();
+        actualizarClima();
+      }
+    } catch (_) {}
+
+    if (_alertaActiva == null && !_desechado) {
+      try {
+        final alertas = await _repositorioAlertas.fetchActiveAlerts();
+        if (!_desechado && alertas.isNotEmpty) {
+          await _activarAlerta(alertas.first);
+        }
+      } catch (_) {}
+    }
   }
 
   void _alRecibirUbicacionEnVivo(ClimberLocation nuevaUbicacion) {
@@ -176,6 +220,7 @@ class RescatistaController extends ChangeNotifier {
   @override
   void dispose() {
     _desechado = true;
+    _timerRespaldo?.cancel();
     _subUbicaciones?.cancel();
     _subAlertas?.cancel();
     _actuadorAlarma?.stopEmergencyAlarm();

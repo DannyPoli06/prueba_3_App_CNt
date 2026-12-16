@@ -10,12 +10,15 @@ class ChatController extends ChangeNotifier {
   ChatController({
     required this._repositorioChat,
     required this.rolActual,
+    this.intervaloRespaldo = const Duration(seconds: 3),
   });
 
   final ChatRepository _repositorioChat;
   final UserRole rolActual;
+  final Duration? intervaloRespaldo;
 
   StreamSubscription<ChatMessage>? _subMensajes;
+  Timer? _timerRespaldo;
   final List<ChatMessage> _mensajes = [];
   bool _cargando = false;
   bool _enviando = false;
@@ -60,6 +63,35 @@ class ChatController extends ChangeNotifier {
       _cargando = false;
       _notificarSeguro();
     }
+
+    if (intervaloRespaldo != null && !_desechado) {
+      _timerRespaldo?.cancel();
+      _timerRespaldo = Timer.periodic(intervaloRespaldo!, (_) {
+        _sincronizarSilencioso();
+      });
+    }
+  }
+
+  Future<void> _sincronizarSilencioso() async {
+    if (_desechado) return;
+    try {
+      final historial = await _repositorioChat.fetchHistory();
+      if (_desechado) return;
+      var huboNuevos = false;
+      for (final mensaje in historial) {
+        if (_insertarSinDuplicar(mensaje)) {
+          huboNuevos = true;
+          final esPropio = mensaje.senderRole == rolActual.asSenderRole;
+          if (!_chatVisible && !esPropio) {
+            _noLeidos += 1;
+          }
+        }
+      }
+      if (huboNuevos) {
+        _ordenarMensajes();
+        _notificarSeguro();
+      }
+    } catch (_) {}
   }
 
   void marcarChatVisible(bool visible) {
@@ -132,6 +164,7 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _desechado = true;
+    _timerRespaldo?.cancel();
     _subMensajes?.cancel();
     super.dispose();
   }

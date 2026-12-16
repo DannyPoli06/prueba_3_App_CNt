@@ -48,6 +48,7 @@ class AndinistaController extends ChangeNotifier {
   double _picoAceleracionMs2 = 0.0;
   SensorOrigin _origenCaida = SensorOrigin.real;
   DateTime _ignorarCaidasHasta = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _esperandoBajadaDeUmbral = false;
   String? _mensajeAviso;
   String? _mensajeError;
 
@@ -172,9 +173,15 @@ class AndinistaController extends ChangeNotifier {
     if (_desechado) return;
     _ultimaMuestra = muestra;
 
+    final superaUmbral = _detectorCaidas.isFallDetected(muestra);
+    if (!superaUmbral) {
+      _esperandoBajadaDeUmbral = false;
+    }
+
     if (_estadoCaida == EstadoCaidaAndinista.monitoreando &&
+        !_esperandoBajadaDeUmbral &&
         DateTime.now().isAfter(_ignorarCaidasHasta) &&
-        _detectorCaidas.isFallDetected(muestra)) {
+        superaUmbral) {
       _iniciarVentanaDeGracia(muestra);
       return;
     }
@@ -216,7 +223,8 @@ class AndinistaController extends ChangeNotifier {
     _timerGracia = null;
     _segundosRestantes = 0;
     _estadoCaida = EstadoCaidaAndinista.monitoreando;
-    _ignorarCaidasHasta = DateTime.now().add(const Duration(seconds: 3));
+    _esperandoBajadaDeUmbral = true;
+    _ignorarCaidasHasta = DateTime.now().add(const Duration(seconds: 2));
     _mensajeAviso =
         'Confirmaste que estás bien. No se envió ninguna alerta al rescatista.';
     _mensajeError = null;
@@ -278,6 +286,7 @@ class AndinistaController extends ChangeNotifier {
     _timerGracia = null;
     _estadoCaida = EstadoCaidaAndinista.monitoreando;
     _segundosRestantes = 0;
+    _esperandoBajadaDeUmbral = true;
     _ignorarCaidasHasta = DateTime.now().add(const Duration(seconds: 2));
     _mensajeAviso = 'Monitoreo de caídas reanudado.';
     _mensajeError = null;
