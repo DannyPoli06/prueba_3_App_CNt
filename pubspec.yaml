@@ -1,5 +1,5 @@
 name: cne_app_prueba3
-description: "A new Flutter project."
+description: "Monitoreo y rescate de andinistas en el Chimborazo."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -9,6 +9,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  audioplayers: ^6.1.0
+  flutter_map: ^7.0.2
+  geolocator: ^13.0.2
+  http: ^1.3.0
+  latlong2: ^0.9.1
+  sensors_plus: ^6.1.0
+  supabase_flutter: ^2.8.0
+  wakelock_plus: ^1.2.8
 
 dev_dependencies:
   flutter_test:
@@ -17,3 +25,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/audio/alerta_sonido.mp3
+    - assets/audio/siren.wav
