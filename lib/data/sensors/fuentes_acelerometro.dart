@@ -47,8 +47,7 @@ class FiltroPasaAltosEma {
 
 /// Fuente REAL conectada al acelerómetro físico mediante sensors_plus.
 class AcelerometroRealSource implements AccelerometerSource {
-  AcelerometroRealSource({Stream<AccelerometerEvent>? customStream})
-    : _customStream = customStream;
+  AcelerometroRealSource({this._customStream});
 
   final Stream<AccelerometerEvent>? _customStream;
   final FiltroPasaAltosEma _filtro = FiltroPasaAltosEma();

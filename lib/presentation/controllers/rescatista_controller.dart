@@ -8,14 +8,11 @@ import '../../domain/models.dart';
 
 class RescatistaController extends ChangeNotifier {
   RescatistaController({
-    required LocationRepository repositorioUbicacion,
-    required WeatherRepository repositorioClima,
-    required AlertRepository repositorioAlertas,
-    AlarmActuator? actuadorAlarma,
-  }) : _repositorioUbicacion = repositorioUbicacion,
-       _repositorioClima = repositorioClima,
-       _repositorioAlertas = repositorioAlertas,
-       _actuadorAlarma = actuadorAlarma;
+    required this._repositorioUbicacion,
+    required this._repositorioClima,
+    required this._repositorioAlertas,
+    this._actuadorAlarma,
+  });
 
   final LocationRepository _repositorioUbicacion;
   final WeatherRepository _repositorioClima;

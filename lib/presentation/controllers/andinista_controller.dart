@@ -15,24 +15,19 @@ enum EstadoCaidaAndinista {
 
 class AndinistaController extends ChangeNotifier {
   AndinistaController({
-    required AccelerometerSource fuenteAcelerometro,
-    required AlertRepository repositorioAlertas,
-    LocationRepository? repositorioUbicacion,
+    required this._fuenteAcelerometro,
+    required this._repositorioAlertas,
+    this._repositorioUbicacion,
     FallDetector? detectorCaidas,
-    ChatRepository? repositorioChat,
-    AlarmActuator? actuadorAlarma,
+    this._repositorioChat,
+    this._actuadorAlarma,
     this.duracionGraciaSegundos = AppConstants.fallGraceSeconds,
     this.intervaloUbicacion = AppConstants.locationSyncInterval,
-  }) : _fuenteAcelerometro = fuenteAcelerometro,
-       _repositorioAlertas = repositorioAlertas,
-       _repositorioUbicacion = repositorioUbicacion,
-       _detectorCaidas =
+  }) : _detectorCaidas =
            detectorCaidas ??
            const FallDetector(
              thresholdMs2: AppConstants.fallNetAccelerationThresholdMs2,
-           ),
-       _repositorioChat = repositorioChat,
-       _actuadorAlarma = actuadorAlarma;
+           );
 
   final AccelerometerSource _fuenteAcelerometro;
   final AlertRepository _repositorioAlertas;

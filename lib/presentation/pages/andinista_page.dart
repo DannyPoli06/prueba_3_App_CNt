@@ -5,34 +5,51 @@ import '../../core/tema_app.dart';
 import '../../domain/contracts.dart';
 import '../../domain/models.dart';
 import '../controllers/andinista_controller.dart';
+import '../controllers/chat_controller.dart';
 import '../widgets/panel_simulador_sensor.dart';
 import '../widgets/pastilla_origen_sensor.dart';
+import 'chat_page.dart';
 
 class AndinistaPage extends StatefulWidget {
   const AndinistaPage({
     super.key,
     required this.controller,
     required this.controlSimulador,
+    this.chatController,
   });
 
   final AndinistaController controller;
   final SensorSimulatorControl controlSimulador;
+  final ChatController? chatController;
 
   @override
   State<AndinistaPage> createState() => _AndinistaPageState();
 }
 
 class _AndinistaPageState extends State<AndinistaPage> {
+  int _pestanaActiva = 0;
+
   @override
   void initState() {
     super.initState();
     widget.controller.iniciar();
+    widget.chatController?.iniciar();
+  }
+
+  void _cambiarPestana(int indice) {
+    setState(() => _pestanaActiva = indice);
+    widget.chatController?.marcarChatVisible(indice == 1);
   }
 
   @override
   Widget build(BuildContext context) {
+    final escuchables = <Listenable>[
+      widget.controller,
+      if (widget.chatController != null) widget.chatController!,
+    ];
+
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge(escuchables),
       builder: (context, _) {
         final ctrl = widget.controller;
         final muestra = ctrl.ultimaMuestra;
@@ -42,12 +59,59 @@ class _AndinistaPageState extends State<AndinistaPage> {
         final mostrarBannerPermiso =
             !ctrl.estadoPermiso.isGranted &&
             ctrl.estadoPermiso.state != LocationPermissionState.unknown;
+        final noLeidos = widget.chatController?.noLeidos ?? 0;
+
+        final vistaMonitoreo = ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (mostrarBannerPermiso)
+              _TarjetaPermisoDenegado(
+                resultado: ctrl.estadoPermiso,
+                onReintentar: ctrl.iniciarTramo,
+                onAbrirAjustes: ctrl.abrirAjustesPermiso,
+              ),
+            if (ctrl.mensajeAviso != null)
+              _BannerEstado(
+                texto: ctrl.mensajeAviso!,
+                esError: alertaEnviada,
+              ),
+            if (ctrl.mensajeError != null)
+              _BannerEstado(
+                texto: ctrl.mensajeError!,
+                esError: true,
+              ),
+            if (alertaEnviada)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: ColoresApp.primario,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: ctrl.reanudarMonitoreo,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reanudar monitoreo normal'),
+                ),
+              ),
+            _TarjetaTramoGps(controller: ctrl),
+            const SizedBox(height: 14),
+            _TarjetaAcelerometro(controller: ctrl),
+            const SizedBox(height: 14),
+            PanelSimuladorSensor(
+              controlSimulador: widget.controlSimulador,
+            ),
+          ],
+        );
 
         return Stack(
           children: [
             Scaffold(
               appBar: AppBar(
-                title: const Text('Andinista · Tramo'),
+                title: Text(
+                  _pestanaActiva == 0
+                      ? 'Andinista · Tramo'
+                      : 'Chat con Rescatista',
+                ),
                 actions: [
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
@@ -57,47 +121,37 @@ class _AndinistaPageState extends State<AndinistaPage> {
                   ),
                 ],
               ),
-              body: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (mostrarBannerPermiso)
-                    _TarjetaPermisoDenegado(
-                      resultado: ctrl.estadoPermiso,
-                      onReintentar: ctrl.iniciarTramo,
-                      onAbrirAjustes: ctrl.abrirAjustesPermiso,
+              body: widget.chatController == null
+                  ? vistaMonitoreo
+                  : IndexedStack(
+                      index: _pestanaActiva,
+                      children: [
+                        vistaMonitoreo,
+                        ChatPage(controller: widget.chatController!),
+                      ],
                     ),
-                  if (ctrl.mensajeAviso != null)
-                    _BannerEstado(
-                      texto: ctrl.mensajeAviso!,
-                      esError: alertaEnviada,
-                    ),
-                  if (ctrl.mensajeError != null)
-                    _BannerEstado(
-                      texto: ctrl.mensajeError!,
-                      esError: true,
-                    ),
-                  if (alertaEnviada)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: ColoresApp.primario,
-                          foregroundColor: Colors.white,
+              bottomNavigationBar: widget.chatController == null
+                  ? null
+                  : NavigationBar(
+                      selectedIndex: _pestanaActiva,
+                      onDestinationSelected: _cambiarPestana,
+                      destinations: [
+                        const NavigationDestination(
+                          icon: Icon(Icons.terrain_outlined),
+                          selectedIcon: Icon(Icons.terrain),
+                          label: 'Tramo y Sensor',
                         ),
-                        onPressed: ctrl.reanudarMonitoreo,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Reanudar monitoreo normal'),
-                      ),
+                        NavigationDestination(
+                          icon: Badge(
+                            isLabelVisible: noLeidos > 0,
+                            label: Text('$noLeidos'),
+                            child: const Icon(Icons.chat_bubble_outline),
+                          ),
+                          selectedIcon: const Icon(Icons.chat_bubble),
+                          label: 'Chat en vivo',
+                        ),
+                      ],
                     ),
-                  _TarjetaTramoGps(controller: ctrl),
-                  const SizedBox(height: 14),
-                  _TarjetaAcelerometro(controller: ctrl),
-                  const SizedBox(height: 14),
-                  PanelSimuladorSensor(
-                    controlSimulador: widget.controlSimulador,
-                  ),
-                ],
-              ),
             ),
             if (enGracia)
               _OverlayGracia20s(

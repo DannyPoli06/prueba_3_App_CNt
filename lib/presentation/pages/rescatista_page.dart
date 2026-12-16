@@ -5,16 +5,20 @@ import 'package:latlong2/latlong.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/tema_app.dart';
 import '../../domain/models.dart';
+import '../controllers/chat_controller.dart';
 import '../controllers/rescatista_controller.dart';
 import '../widgets/pastilla_origen_sensor.dart';
+import 'chat_page.dart';
 
 class RescatistaPage extends StatefulWidget {
   const RescatistaPage({
     super.key,
     required this.controller,
+    this.chatController,
   });
 
   final RescatistaController controller;
+  final ChatController? chatController;
 
   @override
   State<RescatistaPage> createState() => _RescatistaPageState();
@@ -24,18 +28,25 @@ class _RescatistaPageState extends State<RescatistaPage> {
   final MapController _mapController = MapController();
   String? _ultimoIdCentrado;
   bool _seguirAndinista = true;
+  int _pestanaActiva = 0;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_alCambiarEstado);
     widget.controller.iniciar();
+    widget.chatController?.iniciar();
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_alCambiarEstado);
     super.dispose();
+  }
+
+  void _cambiarPestana(int indice) {
+    setState(() => _pestanaActiva = indice);
+    widget.chatController?.marcarChatVisible(indice == 1);
   }
 
   void _alCambiarEstado() {
@@ -69,12 +80,18 @@ class _RescatistaPageState extends State<RescatistaPage> {
 
   @override
   Widget build(BuildContext context) {
+    final escuchables = <Listenable>[
+      widget.controller,
+      if (widget.chatController != null) widget.chatController!,
+    ];
+
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge(escuchables),
       builder: (context, _) {
         final ctrl = widget.controller;
         final ubicacion = ctrl.ubicacionActual;
         final alertaActiva = ctrl.alertaActiva;
+        final noLeidos = widget.chatController?.noLeidos ?? 0;
         final centroInicial = LatLng(
           ctrl.latitudReferencia,
           ctrl.longitudReferencia,
@@ -83,187 +100,223 @@ class _RescatistaPageState extends State<RescatistaPage> {
             .map((p) => LatLng(p.latitude, p.longitude))
             .toList();
 
+        final vistaMapa = Stack(
+          children: [
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: centroInicial,
+                initialZoom: 14.5,
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: AppConstants.osmUserAgentPackageName,
+                ),
+                if (puntosRuta.length >= 2)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: puntosRuta,
+                        strokeWidth: 4.5,
+                        color: ColoresApp.primario,
+                      ),
+                    ],
+                  ),
+                MarkerLayer(
+                  markers: [
+                    _marcadorRefugio(
+                      const LatLng(
+                        AppConstants.refugioCarrelLat,
+                        AppConstants.refugioCarrelLng,
+                      ),
+                      'Ref. Carrel',
+                    ),
+                    _marcadorRefugio(
+                      const LatLng(
+                        AppConstants.refugioWhymperLat,
+                        AppConstants.refugioWhymperLng,
+                      ),
+                      'Ref. Whymper',
+                    ),
+                    if (ubicacion != null)
+                      Marker(
+                        point: LatLng(
+                          ubicacion.latitude,
+                          ubicacion.longitude,
+                        ),
+                        width: 110,
+                        height: 70,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ColoresApp.marino,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Text(
+                                'Andinista',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: ColoresApp.primario,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2.5,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.hiking,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: _TarjetaClimaFlotante(
+                clima: ctrl.climaActual,
+                cargando: ctrl.cargandoClima,
+                error: ctrl.errorClima,
+                usandoUbicacionAndinista: ubicacion != null,
+                onActualizar: () => ctrl.actualizarClima(forzar: true),
+              ),
+            ),
+            Positioned(
+              bottom: 12,
+              left: 12,
+              right: 12,
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        ubicacion != null
+                            ? Icons.radio_button_checked
+                            : Icons.hourglass_bottom,
+                        color: ubicacion != null
+                            ? ColoresApp.seguro
+                            : ColoresApp.advertencia,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ubicacion != null
+                            ? Text(
+                                'Andinista en vivo · ${_formatearHora(ubicacion.recordedAt)}\n'
+                                'Lat: ${ubicacion.latitude.toStringAsFixed(5)} · '
+                                'Lng: ${ubicacion.longitude.toStringAsFixed(5)} · '
+                                'Puntos: ${ctrl.recorrido.length}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: ColoresApp.marino,
+                                ),
+                              )
+                            : Text(
+                                ctrl.cargandoMapa
+                                    ? 'Cargando última ubicación...'
+                                    : 'Esperando que el andinista inicie su tramo (se actualiza solo cada 15s).',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: ColoresApp.textoSecundario,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+
         return Stack(
           children: [
             Scaffold(
               appBar: AppBar(
-                title: const Text('Rescatista · Mapa en vivo'),
+                title: Text(
+                  _pestanaActiva == 0
+                      ? 'Rescatista · Mapa en vivo'
+                      : 'Chat con Andinista',
+                ),
                 actions: [
-                  IconButton(
-                    tooltip: _seguirAndinista
-                        ? 'Seguimiento automático activo'
-                        : 'Activar seguimiento automático',
-                    onPressed: () {
-                      setState(() => _seguirAndinista = !_seguirAndinista);
-                      if (_seguirAndinista) {
-                        _centrarEn(centroInicial);
-                      }
-                    },
-                    icon: Icon(
-                      _seguirAndinista
-                          ? Icons.my_location
-                          : Icons.location_searching,
+                  if (_pestanaActiva == 0)
+                    IconButton(
+                      tooltip: _seguirAndinista
+                          ? 'Seguimiento automático activo'
+                          : 'Activar seguimiento automático',
+                      onPressed: () {
+                        setState(() => _seguirAndinista = !_seguirAndinista);
+                        if (_seguirAndinista) {
+                          _centrarEn(centroInicial);
+                        }
+                      },
+                      icon: Icon(
+                        _seguirAndinista
+                            ? Icons.my_location
+                            : Icons.location_searching,
+                      ),
                     ),
-                  ),
                 ],
               ),
-              body: Stack(
-                children: [
-                  FlutterMap(
-                    mapController: _mapController,
-                    options: MapOptions(
-                      initialCenter: centroInicial,
-                      initialZoom: 14.5,
+              body: widget.chatController == null
+                  ? vistaMapa
+                  : IndexedStack(
+                      index: _pestanaActiva,
+                      children: [
+                        vistaMapa,
+                        ChatPage(controller: widget.chatController!),
+                      ],
                     ),
-                    children: [
-                      TileLayer(
-                        urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName:
-                            AppConstants.osmUserAgentPackageName,
-                      ),
-                      if (puntosRuta.length >= 2)
-                        PolylineLayer(
-                          polylines: [
-                            Polyline(
-                              points: puntosRuta,
-                              strokeWidth: 4.5,
-                              color: ColoresApp.primario,
-                            ),
-                          ],
+              bottomNavigationBar: widget.chatController == null
+                  ? null
+                  : NavigationBar(
+                      selectedIndex: _pestanaActiva,
+                      onDestinationSelected: _cambiarPestana,
+                      destinations: [
+                        const NavigationDestination(
+                          icon: Icon(Icons.map_outlined),
+                          selectedIcon: Icon(Icons.map),
+                          label: 'Mapa y Clima',
                         ),
-                      MarkerLayer(
-                        markers: [
-                          _marcadorRefugio(
-                            const LatLng(
-                              AppConstants.refugioCarrelLat,
-                              AppConstants.refugioCarrelLng,
-                            ),
-                            'Ref. Carrel',
+                        NavigationDestination(
+                          icon: Badge(
+                            isLabelVisible: noLeidos > 0,
+                            label: Text('$noLeidos'),
+                            child: const Icon(Icons.chat_bubble_outline),
                           ),
-                          _marcadorRefugio(
-                            const LatLng(
-                              AppConstants.refugioWhymperLat,
-                              AppConstants.refugioWhymperLng,
-                            ),
-                            'Ref. Whymper',
-                          ),
-                          if (ubicacion != null)
-                            Marker(
-                              point: LatLng(
-                                ubicacion.latitude,
-                                ubicacion.longitude,
-                              ),
-                              width: 110,
-                              height: 70,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ColoresApp.marino,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: const Text(
-                                      'Andinista',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: ColoresApp.primario,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 2.5,
-                                      ),
-                                    ),
-                                    child: const Icon(
-                                      Icons.hiking,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    right: 12,
-                    child: _TarjetaClimaFlotante(
-                      clima: ctrl.climaActual,
-                      cargando: ctrl.cargandoClima,
-                      error: ctrl.errorClima,
-                      usandoUbicacionAndinista: ubicacion != null,
-                      onActualizar: () => ctrl.actualizarClima(forzar: true),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 12,
-                    left: 12,
-                    right: 12,
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
+                          selectedIcon: const Icon(Icons.chat_bubble),
+                          label: 'Chat en vivo',
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              ubicacion != null
-                                  ? Icons.radio_button_checked
-                                  : Icons.hourglass_bottom,
-                              color: ubicacion != null
-                                  ? ColoresApp.seguro
-                                  : ColoresApp.advertencia,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: ubicacion != null
-                                  ? Text(
-                                      'Andinista en vivo · ${_formatearHora(ubicacion.recordedAt)}\n'
-                                      'Lat: ${ubicacion.latitude.toStringAsFixed(5)} · '
-                                      'Lng: ${ubicacion.longitude.toStringAsFixed(5)} · '
-                                      'Puntos: ${ctrl.recorrido.length}',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: ColoresApp.marino,
-                                      ),
-                                    )
-                                  : Text(
-                                      ctrl.cargandoMapa
-                                          ? 'Cargando última ubicación...'
-                                          : 'Esperando que el andinista inicie su tramo (se actualiza solo cada 15s).',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        color: ColoresApp.textoSecundario,
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
             if (alertaActiva != null)
               _OverlayEmergenciaRescatista(
