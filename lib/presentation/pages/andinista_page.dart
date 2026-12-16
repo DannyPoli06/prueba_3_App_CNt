@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/tema_app.dart';
 import '../../domain/contracts.dart';
+import '../../domain/models.dart';
 import '../controllers/andinista_controller.dart';
 import '../widgets/panel_simulador_sensor.dart';
 import '../widgets/pastilla_origen_sensor.dart';
@@ -38,6 +39,9 @@ class _AndinistaPageState extends State<AndinistaPage> {
         final enGracia = ctrl.estadoCaida == EstadoCaidaAndinista.gracia20s;
         final alertaEnviada =
             ctrl.estadoCaida == EstadoCaidaAndinista.alertaEnviada;
+        final mostrarBannerPermiso =
+            !ctrl.estadoPermiso.isGranted &&
+            ctrl.estadoPermiso.state != LocationPermissionState.unknown;
 
         return Stack(
           children: [
@@ -56,6 +60,12 @@ class _AndinistaPageState extends State<AndinistaPage> {
               body: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (mostrarBannerPermiso)
+                    _TarjetaPermisoDenegado(
+                      resultado: ctrl.estadoPermiso,
+                      onReintentar: ctrl.iniciarTramo,
+                      onAbrirAjustes: ctrl.abrirAjustesPermiso,
+                    ),
                   if (ctrl.mensajeAviso != null)
                     _BannerEstado(
                       texto: ctrl.mensajeAviso!,
@@ -79,102 +89,9 @@ class _AndinistaPageState extends State<AndinistaPage> {
                         label: const Text('Reanudar monitoreo normal'),
                       ),
                     ),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.monitor_heart,
-                                color: ColoresApp.primario,
-                              ),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Lectura del acelerómetro en vivo',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: ColoresApp.marino,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                muestra.netAccelerationMs2.toStringAsFixed(1),
-                                style: TextStyle(
-                                  fontSize: 42,
-                                  fontWeight: FontWeight.w900,
-                                  color: ctrl.progresoUmbral >= 1.0
-                                      ? ColoresApp.alerta
-                                      : ColoresApp.marino,
-                                ),
-                              ),
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 8, left: 6),
-                                child: Text(
-                                  'm/s²',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: ColoresApp.textoSecundario,
-                                  ),
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                '${muestra.gForce.toStringAsFixed(2)} G',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: ColoresApp.primario,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: LinearProgressIndicator(
-                              value: ctrl.progresoUmbral,
-                              minHeight: 10,
-                              backgroundColor: ColoresApp.borde,
-                              color: ctrl.progresoUmbral >= 0.85
-                                  ? ColoresApp.alerta
-                                  : ColoresApp.primario,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Ejes · X: ${muestra.x.toStringAsFixed(1)}  |  Y: ${muestra.y.toStringAsFixed(1)}  |  Z: ${muestra.z.toStringAsFixed(1)}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: ColoresApp.textoSecundario,
-                            ),
-                          ),
-                          if (muestra.errorMessage != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              muestra.errorMessage!,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: ColoresApp.advertencia,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                  _TarjetaTramoGps(controller: ctrl),
+                  const SizedBox(height: 14),
+                  _TarjetaAcelerometro(controller: ctrl),
                   const SizedBox(height: 14),
                   PanelSimuladorSensor(
                     controlSimulador: widget.controlSimulador,
@@ -192,6 +109,290 @@ class _AndinistaPageState extends State<AndinistaPage> {
           ],
         );
       },
+    );
+  }
+}
+
+class _TarjetaTramoGps extends StatelessWidget {
+  const _TarjetaTramoGps({required this.controller});
+
+  final AndinistaController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final activo = controller.compartiendoUbicacion;
+    final ubicacion = controller.ultimaUbicacion;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  activo ? Icons.gps_fixed : Icons.location_off_outlined,
+                  color: activo
+                      ? ColoresApp.seguro
+                      : ColoresApp.textoSecundario,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Ubicación compartida en vivo (cada 15s)',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: ColoresApp.marino,
+                    ),
+                  ),
+                ),
+                if (controller.enviandoUbicacion)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (ubicacion != null)
+              Text(
+                'Última posición enviada (#${controller.puntosEnviados}):\n'
+                'Lat: ${ubicacion.latitude.toStringAsFixed(5)} · '
+                'Lng: ${ubicacion.longitude.toStringAsFixed(5)} · '
+                'Alt: ${ubicacion.altitude.toStringAsFixed(0)} m',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: ColoresApp.textoSecundario,
+                  height: 1.4,
+                ),
+              )
+            else
+              Text(
+                activo
+                    ? 'Obteniendo primera lectura GPS...'
+                    : 'Inicia tu tramo para compartir tu ubicación al rescatista.',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: ColoresApp.textoSecundario,
+                ),
+              ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: activo
+                      ? ColoresApp.marino
+                      : ColoresApp.seguro,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: activo
+                    ? controller.detenerTramo
+                    : controller.iniciarTramo,
+                icon: Icon(activo ? Icons.stop_circle : Icons.play_arrow),
+                label: Text(
+                  activo
+                      ? 'Detener tramo y GPS'
+                      : 'Iniciar tramo y compartir ubicación',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TarjetaPermisoDenegado extends StatelessWidget {
+  const _TarjetaPermisoDenegado({
+    required this.resultado,
+    required this.onReintentar,
+    required this.onAbrirAjustes,
+  });
+
+  final LocationPermissionResult resultado;
+  final VoidCallback onReintentar;
+  final VoidCallback onAbrirAjustes;
+
+  @override
+  Widget build(BuildContext context) {
+    final requiereAjustes =
+        resultado.state == LocationPermissionState.deniedForever ||
+        resultado.state == LocationPermissionState.serviceDisabled;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: ColoresApp.advertenciaSuave,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: ColoresApp.advertencia, width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.shield_outlined, color: ColoresApp.advertencia),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '¿Por qué necesitamos tu ubicación?',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: ColoresApp.marino,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            resultado.message ??
+                'Necesitamos el permiso de ubicación por tu seguridad en el ascenso al Chimborazo para que el rescatista sepa dónde encontrarte.',
+            style: const TextStyle(
+              color: ColoresApp.marino,
+              fontSize: 13.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: onReintentar,
+                  child: const Text('Permitir ubicación'),
+                ),
+              ),
+              if (requiereAjustes) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: ColoresApp.advertencia,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(42),
+                    ),
+                    onPressed: onAbrirAjustes,
+                    child: const Text('Abrir ajustes'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TarjetaAcelerometro extends StatelessWidget {
+  const _TarjetaAcelerometro({required this.controller});
+
+  final AndinistaController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final muestra = controller.ultimaMuestra;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.monitor_heart, color: ColoresApp.primario),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Lectura del acelerómetro en vivo',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: ColoresApp.marino,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  muestra.netAccelerationMs2.toStringAsFixed(1),
+                  style: TextStyle(
+                    fontSize: 42,
+                    fontWeight: FontWeight.w900,
+                    color: controller.progresoUmbral >= 1.0
+                        ? ColoresApp.alerta
+                        : ColoresApp.marino,
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8, left: 6),
+                  child: Text(
+                    'm/s²',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: ColoresApp.textoSecundario,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${muestra.gForce.toStringAsFixed(2)} G',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: ColoresApp.primario,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: controller.progresoUmbral,
+                minHeight: 10,
+                backgroundColor: ColoresApp.borde,
+                color: controller.progresoUmbral >= 0.85
+                    ? ColoresApp.alerta
+                    : ColoresApp.primario,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Ejes · X: ${muestra.x.toStringAsFixed(1)}  |  Y: ${muestra.y.toStringAsFixed(1)}  |  Z: ${muestra.z.toStringAsFixed(1)}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: ColoresApp.textoSecundario,
+              ),
+            ),
+            if (muestra.errorMessage != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                muestra.errorMessage!,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: ColoresApp.advertencia,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

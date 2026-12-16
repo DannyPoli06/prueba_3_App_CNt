@@ -17,12 +17,15 @@ class AndinistaController extends ChangeNotifier {
   AndinistaController({
     required AccelerometerSource fuenteAcelerometro,
     required AlertRepository repositorioAlertas,
+    LocationRepository? repositorioUbicacion,
     FallDetector? detectorCaidas,
     ChatRepository? repositorioChat,
     AlarmActuator? actuadorAlarma,
     this.duracionGraciaSegundos = AppConstants.fallGraceSeconds,
+    this.intervaloUbicacion = AppConstants.locationSyncInterval,
   }) : _fuenteAcelerometro = fuenteAcelerometro,
        _repositorioAlertas = repositorioAlertas,
+       _repositorioUbicacion = repositorioUbicacion,
        _detectorCaidas =
            detectorCaidas ??
            const FallDetector(
@@ -33,13 +36,16 @@ class AndinistaController extends ChangeNotifier {
 
   final AccelerometerSource _fuenteAcelerometro;
   final AlertRepository _repositorioAlertas;
+  final LocationRepository? _repositorioUbicacion;
   final FallDetector _detectorCaidas;
   final ChatRepository? _repositorioChat;
   final AlarmActuator? _actuadorAlarma;
   final int duracionGraciaSegundos;
+  final Duration intervaloUbicacion;
 
   StreamSubscription<SensorSample>? _subSensor;
   Timer? _timerGracia;
+  Timer? _timerUbicacion;
 
   SensorSample _ultimaMuestra = SensorSample.initial();
   EstadoCaidaAndinista _estadoCaida = EstadoCaidaAndinista.monitoreando;
@@ -49,6 +55,15 @@ class AndinistaController extends ChangeNotifier {
   DateTime _ignorarCaidasHasta = DateTime.fromMillisecondsSinceEpoch(0);
   String? _mensajeAviso;
   String? _mensajeError;
+
+  bool _compartiendoUbicacion = false;
+  bool _enviandoUbicacion = false;
+  LocationPermissionResult _estadoPermiso = const LocationPermissionResult(
+    state: LocationPermissionState.unknown,
+  );
+  ClimberLocation? _ultimaUbicacion;
+  int _puntosEnviados = 0;
+
   bool _iniciado = false;
   bool _desechado = false;
 
@@ -60,6 +75,12 @@ class AndinistaController extends ChangeNotifier {
   String? get mensajeAviso => _mensajeAviso;
   String? get mensajeError => _mensajeError;
 
+  bool get compartiendoUbicacion => _compartiendoUbicacion;
+  bool get enviandoUbicacion => _enviandoUbicacion;
+  LocationPermissionResult get estadoPermiso => _estadoPermiso;
+  ClimberLocation? get ultimaUbicacion => _ultimaUbicacion;
+  int get puntosEnviados => _puntosEnviados;
+
   double get progresoUmbral =>
       _detectorCaidas.progressToThreshold(_ultimaMuestra);
 
@@ -70,6 +91,86 @@ class AndinistaController extends ChangeNotifier {
     await _fuenteAcelerometro.start();
     _ultimaMuestra = _fuenteAcelerometro.latestSample;
     _notificarSeguro();
+  }
+
+  /// Inicia el tramo solicitando permiso GPS de forma segura y enviando ubicación cada 15s.
+  Future<void> iniciarTramo() async {
+    if (_desechado || _repositorioUbicacion == null) return;
+    _mensajeError = null;
+
+    final resultadoPermiso = await _repositorioUbicacion.ensurePermission();
+    if (_desechado) return;
+
+    _estadoPermiso = resultadoPermiso;
+    if (!resultadoPermiso.isGranted) {
+      _compartiendoUbicacion = false;
+      _notificarSeguro();
+      return;
+    }
+
+    _compartiendoUbicacion = true;
+    _mensajeAviso =
+        'Tramo iniciado. Compartiendo ubicación al rescatista cada ${intervaloUbicacion.inSeconds} segundos.';
+    _notificarSeguro();
+
+    await _capturarYGuardarUbicacion();
+    _timerUbicacion?.cancel();
+    _timerUbicacion = Timer.periodic(intervaloUbicacion, (_) {
+      _capturarYGuardarUbicacion();
+    });
+  }
+
+  void detenerTramo() {
+    _timerUbicacion?.cancel();
+    _timerUbicacion = null;
+    _compartiendoUbicacion = false;
+    _enviandoUbicacion = false;
+    _mensajeAviso = 'Envío de ubicación detenido.';
+    _notificarSeguro();
+  }
+
+  Future<void> abrirAjustesPermiso() async {
+    if (_repositorioUbicacion == null) return;
+    if (_estadoPermiso.state == LocationPermissionState.serviceDisabled) {
+      await _repositorioUbicacion.openLocationSettings();
+    } else {
+      await _repositorioUbicacion.openAppSettings();
+    }
+  }
+
+  Future<void> _capturarYGuardarUbicacion() async {
+    if (_desechado || !_compartiendoUbicacion || _repositorioUbicacion == null) {
+      return;
+    }
+    if (_enviandoUbicacion) return;
+
+    _enviandoUbicacion = true;
+    _notificarSeguro();
+
+    try {
+      final ubicacionActual = await _repositorioUbicacion
+          .getCurrentDeviceLocation();
+      if (_desechado) return;
+
+      if (ubicacionActual == null) {
+        _mensajeError =
+            'Esperando señal GPS estable... Se reintentará en ${intervaloUbicacion.inSeconds} segundos.';
+      } else {
+        final guardada = await _repositorioUbicacion.saveLocation(
+          ubicacionActual,
+        );
+        if (_desechado) return;
+        _ultimaUbicacion = guardada;
+        _puntosEnviados += 1;
+        _mensajeError = null;
+      }
+    } catch (error) {
+      _mensajeError =
+          'No se pudo enviar la ubicación actual ($error). Se reintentará automáticamente.';
+    } finally {
+      _enviandoUbicacion = false;
+      _notificarSeguro();
+    }
   }
 
   void _alRecibirMuestra(SensorSample muestra) {
@@ -114,7 +215,6 @@ class AndinistaController extends ChangeNotifier {
   }
 
   /// Criterio Gherkin: "EL ANDINISTA ESTÁ BIEN"
-  /// Cancela la cuenta regresiva, NO alerta al rescatista y publica aviso del sistema en el chat.
   Future<void> confirmarEstoyBien() async {
     if (_estadoCaida != EstadoCaidaAndinista.gracia20s || _desechado) return;
     _timerGracia?.cancel();
@@ -143,7 +243,6 @@ class AndinistaController extends ChangeNotifier {
   }
 
   /// Criterio Gherkin: "SIN RESPUESTA EL ANDINISTA"
-  /// Agotados los 20s sin respuesta, emite alerta de emergencia en Supabase.
   Future<void> _enviarAlertaPorSinRespuesta() async {
     if (_desechado) return;
     _timerGracia?.cancel();
@@ -157,6 +256,8 @@ class AndinistaController extends ChangeNotifier {
       await _repositorioAlertas.createFallAlert(
         sensorOrigin: _origenCaida,
         peakAccelerationMs2: _picoAceleracionMs2,
+        latitude: _ultimaUbicacion?.latitude,
+        longitude: _ultimaUbicacion?.longitude,
         message:
             'El andinista sufrió una posible caída (${_picoAceleracionMs2.toStringAsFixed(1)} m/s²) y no respondió en $duracionGraciaSegundos segundos.',
       );
@@ -198,6 +299,7 @@ class AndinistaController extends ChangeNotifier {
   void dispose() {
     _desechado = true;
     _timerGracia?.cancel();
+    _timerUbicacion?.cancel();
     _subSensor?.cancel();
     _fuenteAcelerometro.stop();
     super.dispose();
