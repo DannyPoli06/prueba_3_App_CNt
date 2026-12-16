@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/constants/supabase_config.dart';
+import 'core/dependencias_app.dart';
 import 'core/tema_app.dart';
 import 'domain/models.dart';
+import 'presentation/pages/andinista_page.dart';
 import 'presentation/pages/selector_rol_page.dart';
 
 Future<void> main() async {
@@ -25,7 +27,7 @@ Future<void> main() async {
   runApp(RescateChimborazoApp(supabaseListo: supabaseListo));
 }
 
-class RescateChimborazoApp extends StatelessWidget {
+class RescateChimborazoApp extends StatefulWidget {
   const RescateChimborazoApp({
     super.key,
     required this.supabaseListo,
@@ -34,33 +36,49 @@ class RescateChimborazoApp extends StatelessWidget {
   final bool supabaseListo;
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Rescate Chimborazo',
-      debugShowCheckedModeBanner: false,
-      theme: TemaApp.claro,
-      home: _InicioNavegacion(supabaseListo: supabaseListo),
-    );
-  }
+  State<RescateChimborazoApp> createState() => _RescateChimborazoAppState();
 }
 
-class _InicioNavegacion extends StatelessWidget {
-  const _InicioNavegacion({required this.supabaseListo});
+class _RescateChimborazoAppState extends State<RescateChimborazoApp> {
+  late final DependenciasApp _deps;
 
-  final bool supabaseListo;
+  @override
+  void initState() {
+    super.initState();
+    _deps = DependenciasApp(supabaseListo: widget.supabaseListo);
+  }
+
+  @override
+  void dispose() {
+    _deps.dispose();
+    super.dispose();
+  }
 
   void _abrirRol(BuildContext context, UserRole rol) {
+    if (rol == UserRole.andinista) {
+      final controller = _deps.crearAndinistaController();
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _ContenedorAndinista(
+            controller: controller,
+            controlSimulador: _deps.controlSimulador,
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           appBar: AppBar(title: Text('Rol: ${rol.title}')),
-          body: Center(
+          body: const Center(
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(24),
               child: Text(
-                'Pantalla de ${rol.title} lista para conectarse en las siguientes fases.',
+                'Pantalla del Rescatista se conectará en la Fase 7.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16),
+                style: TextStyle(fontSize: 16),
               ),
             ),
           ),
@@ -71,9 +89,45 @@ class _InicioNavegacion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SelectorRolPage(
-      supabaseListo: supabaseListo,
-      onSeleccionarRol: (rol) => _abrirRol(context, rol),
+    return MaterialApp(
+      title: 'Rescate Chimborazo',
+      debugShowCheckedModeBanner: false,
+      theme: TemaApp.claro,
+      home: Builder(
+        builder: (navContext) => SelectorRolPage(
+          supabaseListo: widget.supabaseListo,
+          onSeleccionarRol: (rol) => _abrirRol(navContext, rol),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContenedorAndinista extends StatefulWidget {
+  const _ContenedorAndinista({
+    required this.controller,
+    required this.controlSimulador,
+  });
+
+  final dynamic controller;
+  final dynamic controlSimulador;
+
+  @override
+  State<_ContenedorAndinista> createState() => _ContenedorAndinistaState();
+}
+
+class _ContenedorAndinistaState extends State<_ContenedorAndinista> {
+  @override
+  void dispose() {
+    widget.controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AndinistaPage(
+      controller: widget.controller,
+      controlSimulador: widget.controlSimulador,
     );
   }
 }
